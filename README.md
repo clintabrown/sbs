@@ -2,10 +2,10 @@
 
 A payments ledger for a banking service. A **Company** holds money in **Accounts** and sends daily **Transfer files** of **Book transfers**. The service applies each Book transfer and records every change as a **Ledger entry**.
 
-- Money is Australian dollars (AUD), stored as integer cents. The service never uses floating point.
-- An Account number has 16 digits. The service stores it as text.
+- Money is Australian dollars (AUD).
+- An Account number has 16 digits.
 - The database rejects a Book transfer that makes an Account balance negative.
-- Book transfers and Ledger entries are append-only. The service role cannot update or delete them.
+- Book transfers and Ledger entries are append-only.
 
 ## Architecture
 
@@ -18,7 +18,7 @@ flowchart LR
 
 The service has three layers:
 
-- `domain`: the rules for money, Accounts, Book transfers and Ledger entries. It has no external dependencies.
+- `domain`: the rules for Money, Accounts, Book transfers and Ledger entries. It has no external dependencies.
 - `app`: the use cases. It defines ports as Go interfaces.
 - `adapters`: HTTP and Postgres. They implement the ports.
 
@@ -71,8 +71,6 @@ curl https://localhost/ready
 ```
 
 Open <http://localhost:8081> for Swagger UI. Its container proxies the API, so the contract loads from the same origin.
-
-In GitHub Codespaces, forward port 8081 and open the forwarded URL. You do not need to forward the API port.
 
 The stack runs the API, the worker, Postgres, Flyway and Swagger UI. It also runs a one-off role setup. The API listens on HTTPS port 443 on the host.
 
@@ -239,4 +237,3 @@ tools/coverage-filter/  Coverage filter and gate
 - [Implementation plan](docs/implementation-plan.md)
 - [Run the service with TLS](docs/how-to/run-with-tls.md)
 - [Glossary](GLOSSARY.md)
-- [Coding challenge](docs/notes.md)
