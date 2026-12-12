@@ -1,0 +1,137 @@
+name: sbs
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: sbs
+      POSTGRES_PASSWORD: sbs
+      POSTGRES_DB: sbs
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sbs -d sbs"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  flyway:
+    image: flyway/flyway:11
+    command:
+      - -url=jdbc:postgresql://postgres:5432/sbs
+      - -user=sbs
+      - -password=sbs
+      - -locations=filesystem:/flyway/sql
+      - -connectRetries=60
+      - migrate
+    volumes:
+      - ./db/migration:/flyway/sql:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  roles:
+    image: postgres:17-alpine
+    environment:
+      PGPASSWORD: sbs
+      SBS_ADMIN_PASSWORD: ${SBS_ADMIN_PASSWORD:-sbs_admin}
+      SBS_SERVICE_PASSWORD: ${SBS_SERVICE_PASSWORD:-sbs_service}
+    volumes:
+      - ./db/dev:/db/dev:ro
+    command:
+      - sh
+      - -c
+      - |
+        psql -h postgres -U sbs -d sbs -v ON_ERROR_STOP=1 \
+          -v service_password="$$SBS_SERVICE_PASSWORD" \
+          -v admin_password="$$SBS_ADMIN_PASSWORD" \
+          -f /db/dev/role-passwords.sql
+    depends_on:
+      flyway:
+        condition: service_completed_successfully
+
+  api:
+    build: .
+    command: ["api"]
+    environment:
+      DATABASE_URL: postgres://sbs_service:${SBS_SERVICE_PASSWORD:-sbs_service}@postgres:5432/sbs?sslmode=disable
+      HTTP_ADDR: ":8443"
+      LOG_LEVEL: info
+      TLS_CERT_FILE: /run/secrets/tls_cert
+      TLS_KEY_FILE: /run/secrets/tls_key
+    secrets:
+      - tls_cert
+      - tls_key
+      - root_ca
+    ports:
+      - "443:8443"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      flyway:
+        condition: service_completed_successfully
+      roles:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - /sbs
+        - healthcheck
+        - -url
+        - https://localhost:8443/health
+        - -cacert
+        - /run/secrets/root_ca
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    stop_grace_period: 15s
+
+  swagger-ui:
+    build:
+      context: api/swagger-ui
+    ports:
+      - "8081:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  worker:
+    build: .
+    command: ["worker"]
+    restart: on-failure
+    environment:
+      DATABASE_URL: postgres://sbs_service:${SBS_SERVICE_PASSWORD:-sbs_service}@postgres:5432/sbs?sslmode=disable
+      LOG_LEVEL: info
+    depends_on:
+      postgres:
+        condition: service_healthy
+      flyway:
+        condition: service_completed_successfully
+      roles:
+        condition: service_completed_successfully
+    stop_grace_period: 15s
+
+  token:
+    build: .
+    profiles: ["tools"]
+    command: ["token", "create", "-company", "Alpha Sales"]
+    environment:
+      DATABASE_ADMIN_URL: postgres://sbs_admin:${SBS_ADMIN_PASSWORD:-sbs_admin}@postgres:5432/sbs?sslmode=disable
+    depends_on:
+      flyway:
+        condition: service_completed_successfully
+      roles:
+        condition: service_completed_successfully
+
+volumes:
+  postgres-data:
+
+secrets:
+  tls_cert:
+    file: ./certs/localhost.pem
+  tls_key:
+    file: ./certs/localhost-key.pem
+  root_ca:
+    file: ./certs/rootCA.pem
